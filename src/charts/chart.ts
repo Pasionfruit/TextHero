@@ -131,8 +131,9 @@ export function buildDemoCharts(): ChartData[] {
     }
     if (dense) {
       for (const b of ev.hats) {
-        if (difficulty === 'hard' && b % 1 === 0) continue; // hard: offbeat hats only
-        place(p, b, b % 2 < 1 ? 1 : 3);
+        if (b % 1 === 0) continue; // on-beat hats would chord with every kick/snare
+        if (difficulty === 'hard' && b % 2 !== 0.5) continue; // hard: every other offbeat
+        place(p, b, b % 4 < 2 ? 1 : 3);
       }
     }
     return {
@@ -188,7 +189,12 @@ function buildLetterChart(difficulty: Difficulty, pool: string, id: string, seed
   if (difficulty === 'hard' || difficulty === 'expert') for (const b of ev.snares) events.push({ beat: b, dur: 0 });
   events.sort((a, b) => a.beat - b.beat);
 
+  // one letter at a time: coincident events (kick + melody) collapse to a single
+  // note, and the wider hard/expert pool gets extra room to find the key
+  const minGap = difficulty === 'hard' || difficulty === 'expert' ? 0.45 : 0.25;
+  let lastBeat = -9;
   for (const e of events) {
+    if (e.beat - lastBeat < minGap) continue;
     for (let attempt = 0; attempt < 14; attempt++) {
       const ch = pool[Math.floor(rng() * pool.length)];
       const lane = LETTERS.indexOf(ch);
@@ -197,6 +203,7 @@ function buildLetterChart(difficulty: Difficulty, pool: string, id: string, seed
         notes.push({ beat: e.beat, lane, durBeats: e.dur });
         lastByLetter.set(lane, e.beat + e.dur);
         lastByCol.set(col, e.beat + e.dur);
+        lastBeat = e.beat;
         break;
       }
     }

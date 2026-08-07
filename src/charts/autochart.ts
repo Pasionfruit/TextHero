@@ -231,8 +231,10 @@ export function generateNotes(
   // quantum is the minimum spacing between notes, NOT a placement grid — notes
   // sit on the actual audio hits so a slightly-off BPM estimate can't drag
   // them off the sound
-  const quantum = difficulty === 'easy' ? 1 : difficulty === 'medium' ? 0.5 : 0.25;
-  const dropQ = difficulty === 'easy' ? 0.55 : difficulty === 'medium' ? 0.3 : 0.08;
+  let quantum = difficulty === 'easy' ? 1 : difficulty === 'medium' ? 0.5 : difficulty === 'hard' ? 1 / 3 : 0.25;
+  // hunting a letter on the full keyboard is slower than tapping a known lane
+  if (mode === 'letters') quantum = Math.max(quantum, 0.5);
+  const dropQ = difficulty === 'easy' ? 0.55 : difficulty === 'medium' ? 0.3 : difficulty === 'hard' ? 0.22 : 0.12;
   const strengths = a.onsets.map((o) => o.strength).sort((x, y) => x - y);
   const cut = quantile(strengths, dropQ);
   const maxBeat = msToBeat(song, a.duration * 1000 - 200);
@@ -350,7 +352,9 @@ export function generateNotes(
     // a sustained mid note should win the (often single) chord slot over a
     // coincident kick/hat, or the hold never gets placed
     if (evHold > 0) group.sort((x, y) => (y.band === 1 ? 1 : 0) - (x.band === 1 ? 1 : 0));
-    const chordCap = difficulty === 'expert' || difficulty === 'hard' ? 2 : group.every((o) => o.strength > 0.8) && difficulty === 'medium' ? 2 : 1;
+    const strongChord = group.every((o) => o.strength > (difficulty === 'hard' ? 0.65 : 0.8));
+    const chordCap =
+      difficulty === 'expert' || ((difficulty === 'hard' || difficulty === 'medium') && strongChord) ? 2 : 1;
     let placed = 0;
     for (const o of group) {
       if (placed >= chordCap) break;

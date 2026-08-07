@@ -131,8 +131,31 @@ function makeSqliteStore() {
   const stmtRecAdd = db.prepare('INSERT INTO recommendations (title, artist, player, date_iso) VALUES (?, ?, ?, ?)');
   const stmtRecDel = db.prepare('DELETE FROM recommendations WHERE id = ?');
 
+  // key/value store for one-shot data migrations (e.g. grading_version)
+  db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+  const stmtMetaGet = db.prepare('SELECT value FROM meta WHERE key = ?');
+  const stmtMetaSet = db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value');
+  const stmtAllScores = db.prepare('SELECT id, chart_id AS chartId, score, max_combo AS maxCombo, grade, failed FROM scores');
+  const stmtAllChartNotes = db.prepare('SELECT chart_id AS chartId, notes_json AS notesJson FROM charts');
+  const stmtSetGrade = db.prepare('UPDATE scores SET grade = ? WHERE id = ?');
+
   return {
     kind: 'sqlite',
+    async getMeta(key) {
+      return stmtMetaGet.get(key)?.value;
+    },
+    async setMeta(key, value) {
+      stmtMetaSet.run(key, value);
+    },
+    async allScores() {
+      return stmtAllScores.all();
+    },
+    async allChartNotes() {
+      return stmtAllChartNotes.all();
+    },
+    async setGrade(id, grade) {
+      stmtSetGrade.run(grade, id);
+    },
     async recommendations(limit) {
       return stmtRecList.all(limit);
     },
@@ -226,8 +249,27 @@ async function makePgStore(url) {
       player   TEXT NOT NULL DEFAULT '',
       date_iso TEXT NOT NULL
     )`);
+  await pool.query('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
   return {
     kind: 'postgres',
+    async getMeta(key) {
+      const r = await pool.query('SELECT value FROM meta WHERE key = $1', [key]);
+      return r.rows[0]?.value;
+    },
+    async setMeta(key, value) {
+      await pool.query('INSERT INTO meta (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value', [key, value]);
+    },
+    async allScores() {
+      const r = await pool.query('SELECT id, chart_id AS "chartId", score, max_combo AS "maxCombo", grade, failed FROM scores');
+      return r.rows;
+    },
+    async allChartNotes() {
+      const r = await pool.query('SELECT chart_id AS "chartId", notes_json AS "notesJson" FROM charts');
+      return r.rows;
+    },
+    async setGrade(id, grade) {
+      await pool.query('UPDATE scores SET grade = $1 WHERE id = $2', [grade, id]);
+    },
     async recommendations(limit) {
       const r = await pool.query('SELECT id, title, artist, player, date_iso AS "dateIso" FROM recommendations ORDER BY id DESC LIMIT $1', [limit]);
       return r.rows;
@@ -320,6 +362,81 @@ if (process.env.DATABASE_URL) {
 } else {
   store = makeSqliteStore();
   console.log(`Leaderboard store: SQLite in ${DATA_DIR} — ephemeral on Render's free tier; set DATABASE_URL for a durable board`);
+}
+
+// ---- grading migration ----
+// Grades used to come from accuracy; the client now derives them from points
+// as a fraction of the chart's perfect score. Re-grade stored rows to match.
+// Runs once per database (keyed in meta), so deploying this build upgrades the
+// live board — bump GRADING_VERSION whenever the grade formula changes.
+const GRADING_VERSION = '2';
+
+// mirrors MULTIPLIER_TIERS in src/types.ts and the maxScore ramp in src/engine/GameSession.ts
+const multiplierFor = (combo) => (combo >= 16 ? 4 : combo >= 8 ? 3 : combo >= 4 ? 2 : 1);
+function maxScoreFor(notes) {
+  let max = 0;
+  for (let i = 0; i < notes.length; i++) {
+    const mult = multiplierFor(i + 1);
+    max += 300 * mult;
+    if (notes[i].durBeats > 0) max += 50 * mult;
+  }
+  return max;
+}
+
+// mirrors gradeFor in src/util.ts; misses aren't stored, so a full combo
+// (max_combo == note count, impossible with any miss) stands in for zero misses
+function pointsGrade(ratio, failed, fullCombo) {
+  if (failed) return 'F';
+  const r = Math.round(Math.min(1, ratio) * 1000) / 1000;
+  if (r >= 0.97 && fullCombo) return 'SS';
+  if (r >= 0.813) return 'S';
+  if (r >= 0.78) return 'A';
+  if (r >= 0.65) return 'B';
+  if (r >= 0.5) return 'C';
+  if (r >= 0.35) return 'D';
+  return 'F';
+}
+
+async function migrateGrades() {
+  const maxByChart = new Map();
+  const countByChart = new Map();
+  for (const c of await store.allChartNotes()) {
+    try {
+      const notes = JSON.parse(c.notesJson);
+      maxByChart.set(c.chartId, maxScoreFor(notes));
+      countByChart.set(c.chartId, notes.length);
+    } catch {
+      /* malformed chart — skip */
+    }
+  }
+  let updated = 0;
+  let unknown = 0;
+  for (const s of await store.allScores()) {
+    const max = maxByChart.get(s.chartId);
+    if (!max) {
+      unknown++; // chart never published to the server — no baseline, keep the old letter
+      continue;
+    }
+    const grade = pointsGrade(s.score / max, !!s.failed, s.maxCombo >= countByChart.get(s.chartId));
+    if (grade !== s.grade) {
+      await store.setGrade(s.id, grade);
+      updated++;
+    }
+  }
+  return { updated, unknown };
+}
+
+try {
+  if ((await store.getMeta('grading_version')) !== GRADING_VERSION) {
+    const { updated, unknown } = await migrateGrades();
+    await store.setMeta('grading_version', GRADING_VERSION);
+    console.log(
+      `Grading migration v${GRADING_VERSION}: re-graded ${updated} score rows` +
+        (unknown ? `, kept ${unknown} whose charts were never published` : ''),
+    );
+  }
+} catch (err) {
+  console.error('Grading migration failed (will retry next boot):', err?.message || err);
 }
 
 // ---- admin auth ----

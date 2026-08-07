@@ -110,14 +110,20 @@ export function codeLabel(code: string): string {
   return code;
 }
 
-export function gradeFor(acc: number, failed: boolean, misses: number): string {
+/** Letter grade from points earned as a fraction of the chart's perfect score.
+ *  Bands sit lower than the old accuracy bands: combo multipliers make score
+ *  fall fast, so each miss costs its note plus the multiplier ramp-back. */
+export function gradeFor(scoreRatio: number, failed: boolean, misses: number): string {
   if (failed) return 'F';
-  if (acc >= 0.999 && misses === 0) return 'SS';
-  if (acc >= 0.95) return 'S';
-  if (acc >= 0.9) return 'A';
-  if (acc >= 0.8) return 'B';
-  if (acc >= 0.7) return 'C';
-  if (acc >= 0.6) return 'D';
+  // band on the ratio at 3 decimals so a run sitting a hair under a cutoff
+  // (e.g. 0.8129 vs the 0.813 S line) lands in the band it reads as
+  const r = Math.round(scoreRatio * 1000) / 1000;
+  if (r >= 0.97 && misses === 0) return 'SS';
+  if (r >= 0.813) return 'S';
+  if (r >= 0.78) return 'A';
+  if (r >= 0.65) return 'B';
+  if (r >= 0.5) return 'C';
+  if (r >= 0.35) return 'D';
   return 'F';
 }
 

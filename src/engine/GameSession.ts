@@ -36,6 +36,8 @@ export class GameSession {
   onEvent?: (ev: JudgeEvent) => void;
 
   score = 0;
+  /** theoretical best score: every note perfect in order, every hold completed */
+  readonly maxScore: number;
   combo = 0;
   maxCombo = 0;
   health = 100;
@@ -65,6 +67,14 @@ export class GameSession {
     for (const n of this.notes) if (n.lane >= 0 && n.lane < cfg.laneCount) this.byLane[n.lane].push(n);
     this.laneCursor = new Array(cfg.laneCount).fill(0);
     this.holding = new Array(cfg.laneCount).fill(null);
+    let combo = 0;
+    let max = 0;
+    for (const n of this.notes) {
+      combo++;
+      max += JUDGE_SCORE.perfect * multiplierFor(combo);
+      if (n.endMs > n.tMs) max += HOLD_BONUS_SCORE * multiplierFor(combo);
+    }
+    this.maxScore = max;
   }
 
   private emit(ev: JudgeEvent): JudgeEvent {
@@ -251,8 +261,14 @@ export class GameSession {
     return sum / (300 * n);
   }
 
+  /** Points earned as a fraction of a perfect run. Spam taps count toward it
+   *  but the ratio is capped, so mashing can only close the gap, never pass 1. */
+  scoreRatio(): number {
+    return this.maxScore > 0 ? clamp(this.score / this.maxScore, 0, 1) : 1;
+  }
+
   grade(): string {
-    return gradeFor(this.accuracy(), this.failed, this.counts.miss);
+    return gradeFor(this.scoreRatio(), this.failed, this.counts.miss);
   }
 
   multiplier(): number {

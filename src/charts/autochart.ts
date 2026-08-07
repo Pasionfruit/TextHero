@@ -221,6 +221,19 @@ function sustainBeats(a: SongAnalysis, o: Onset, song: SongData): number {
   return (sec / 60) * song.bpm;
 }
 
+/** No hard chart exceeds this many notes, however long the song runs. */
+const MAX_HARD_NOTES = 2000;
+
+/** Evenly thin a sorted note list down to max, so the whole song stays charted
+ *  instead of the tail going silent. */
+function thinTo(notes: NoteData[], max: number): NoteData[] {
+  if (notes.length <= max) return notes;
+  const step = notes.length / max;
+  const kept: NoteData[] = [];
+  for (let i = 0; i < max; i++) kept.push(notes[Math.floor(i * step)]);
+  return kept;
+}
+
 export function generateNotes(
   song: SongData,
   a: SongAnalysis,
@@ -238,6 +251,7 @@ export function generateNotes(
   const strengths = a.onsets.map((o) => o.strength).sort((x, y) => x - y);
   const cut = quantile(strengths, dropQ);
   const maxBeat = msToBeat(song, a.duration * 1000 - 200);
+  const maxNotes = difficulty === 'hard' ? MAX_HARD_NOTES : Infinity;
   const rng = mulberry32(hashStr(song.id + mode + difficulty));
 
   // ---- build one event per loud hit ----
@@ -334,7 +348,7 @@ export function generateNotes(
         }
       }
     }
-    return notes.sort((x, y) => x.beat - y.beat || x.lane - y.lane);
+    return thinTo(notes.sort((x, y) => x.beat - y.beat || x.lane - y.lane), maxNotes);
   }
 
   // five / keyboard: lows anchor the outer lanes, highs the inner off-lanes,
@@ -376,7 +390,7 @@ export function generateNotes(
       }
     }
   }
-  return notes.sort((x, y) => x.beat - y.beat || x.lane - y.lane);
+  return thinTo(notes.sort((x, y) => x.beat - y.beat || x.lane - y.lane), maxNotes);
 }
 
 /** The sample-level set generated on upload: three five-key difficulties + letters.

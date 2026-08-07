@@ -21,7 +21,7 @@ const BUNDLED_PREFIX = 'bundled-';
 
 /** Bump when the auto-chart generator improves: bundled charts regenerate on
  *  next boot (charts the player edited in the editor are left alone). */
-const BUNDLED_CHART_GEN = 4; // v4: hard/expert density tuned down to stay completable
+const BUNDLED_CHART_GEN = 5; // v5: hard/expert density tuned down + hard capped at 2000 notes
 
 export const isBundledSong = (songId: string): boolean => songId.startsWith(BUNDLED_PREFIX);
 

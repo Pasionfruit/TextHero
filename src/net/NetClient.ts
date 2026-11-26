@@ -4,6 +4,8 @@ export interface NetLobbyPlayer {
   id: string;
   name: string;
   ready: boolean;
+  /** playing on a phone or tablet */
+  touch?: boolean;
 }
 
 export interface NetLobbyState {

@@ -2,7 +2,7 @@ import type { AppCtx, Screen } from '../app';
 import { adminLogin, adminToken, clearAdminToken, nameAllowed, verifyAdmin } from '../net/api';
 import { applyTheme, DEFAULT_SETTINGS } from '../store/settings';
 import { icon } from '../ui/icons';
-import { codeLabel, el, toast } from '../util';
+import { codeLabel, el, isMobile, toast } from '../util';
 import { checkbox, numInput, row, selectInput } from './songselect';
 
 /** Master volume slider with live preview — shared by Settings and the pause menu. */
@@ -93,7 +93,7 @@ export function settingsScreen(root: HTMLElement, ctx: AppCtx, _params: any): Sc
       for (let i = 0; i < 5; i++) r.append(bindBtn(codes, i));
       keys.append(r);
     });
-    page.append(keys);
+    if (!isMobile()) page.append(keys); // phones tap the lanes
 
     page.append(el('div', { class: 'panel' },
       el('h3', null, 'Timing'),
@@ -141,7 +141,7 @@ export function settingsScreen(root: HTMLElement, ctx: AppCtx, _params: any): Sc
       row('High contrast mode', checkbox(s.highContrast, (v) => (s.highContrast = v))),
       row('Particles', checkbox(s.particles, (v) => (s.particles = v))),
       row('Reduced visual effects', checkbox(s.reducedEffects, (v) => (s.reducedEffects = v))),
-      el('div', { class: 'muted sm' }, 'One-handed play: rebind all five keys to one side of the keyboard above.'),
+      !isMobile() && el('div', { class: 'muted sm' }, 'One-handed play: rebind all five keys to one side of the keyboard above.'),
     ));
 
     // menu/background music volume with live preview

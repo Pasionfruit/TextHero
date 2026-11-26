@@ -33,13 +33,66 @@ export function letterColumn(letterLane: number, cols: number): number {
 }
 
 export function laneCountOf(chart: ChartData): number {
-  if (chart.mode === 'five') return 5;
+  if (chart.mode === 'five') return chart.lanes ?? 5;
   if (chart.mode === 'letters') return 26;
   return Math.max(1, chart.keys.length);
 }
 
 export const modeLabel = (m: GameMode): string => (m === 'five' ? '5K' : m === 'keyboard' ? 'KB' : 'ABC');
 export const modeName = (m: GameMode): string => (m === 'five' ? 'Five-Key' : m === 'keyboard' ? 'Keyboard' : 'Letters');
+
+export const chartLabel = (c: ChartData): string => (c.lanes === 4 ? '4K' : modeLabel(c.mode));
+export const chartModeName = (c: ChartData): string => (c.lanes === 4 ? 'Four-Key' : modeName(c.mode));
+
+/** Suffix on a four-lane chart's id, so its scores get their own leaderboard. */
+export const FOUR_LANE_SUFFIX = '-4k';
+/** closest two notes may follow each other in one lane when a note is moved there */
+const MOVE_GAP_BEATS = 0.2;
+
+/**
+ * The four-lane version of a five-key chart. The four outer lanes keep their
+ * notes; each middle-lane note moves to whichever nearby lane has the most
+ * room, and is dropped only if every lane is busy (it was part of a big chord).
+ * Must stay deterministic: every phone has to build the identical chart, since
+ * they share a leaderboard. Changing these rules should change the suffix.
+ */
+export function toFourLane(chart: ChartData): ChartData {
+  if (chart.mode !== 'five' || chart.lanes === 4) return chart;
+  const sorted = chart.notes.slice().sort((a, b) => a.beat - b.beat || a.lane - b.lane);
+  const notes: NoteData[] = sorted.filter((n) => n.lane !== 2).map((n) => ({ ...n, lane: n.lane > 2 ? n.lane - 1 : n.lane }));
+
+  /** beats of free space around a note if put in this lane; negative = overlap */
+  const room = (note: NoteData, lane: number): number => {
+    let space = Infinity;
+    for (const other of notes) {
+      if (other.lane !== lane) continue;
+      const gap = Math.max(other.beat - (note.beat + note.durBeats), note.beat - (other.beat + other.durBeats));
+      space = Math.min(space, gap);
+    }
+    return space;
+  };
+  for (const note of sorted.filter((n) => n.lane === 2)) {
+    // the two middle lanes first; the outer two only if both are busy
+    for (const choices of [[1, 2], [0, 3]]) {
+      const [a, b] = choices.map((lane) => ({ lane, space: room(note, lane) }));
+      const best = b.space > a.space ? b : a;
+      if (best.space >= MOVE_GAP_BEATS - 1e-6) {
+        notes.push({ ...note, lane: best.lane });
+        break;
+      }
+    }
+  }
+  notes.sort((a, b) => a.beat - b.beat || a.lane - b.lane);
+  return { ...chart, id: chart.id + FOUR_LANE_SUFFIX, lanes: 4, notes };
+}
+
+/** What a device can play: phones get four-lane versions of the five-key charts
+ *  (keyboard and letters charts need a real keyboard). */
+export const chartsForDevice = (charts: ChartData[], phone: boolean): ChartData[] =>
+  phone ? charts.filter((c) => c.mode === 'five').map(toFourLane) : charts;
+
+/** Keyboard bindings for a four-lane chart: the five keys without the middle one. */
+export const fourLaneCodes = (codes: string[]): string[] => codes.filter((_, i) => i !== 2);
 
 export const SPAM_SECTION_BEATS = 8;
 

@@ -30,6 +30,8 @@ export interface PlayfieldOpts {
   mode: GameMode;
   laneCount: number; // session lanes (26 for letters mode)
   labels: string[]; // receptor labels for five/keyboard; unused for letters
+  /** touch play: the highway spans the screen so each lane sits in its tap column */
+  touch?: boolean;
 }
 
 interface Particle {
@@ -153,7 +155,9 @@ export class Playfield {
     const H = rect.height;
     const cols = this.cols;
     const spacing = this.s.laneSpacingPx;
-    const colW = clamp(Math.min((W - 48) / cols - spacing, 78 * this.s.noteScale), 10, 150);
+    const colW = this.opts.touch
+      ? Math.max(10, (W - 24) / cols - spacing)
+      : clamp(Math.min((W - 48) / cols - spacing, 78 * this.s.noteScale), 10, 150);
     const totalW = cols * colW + (cols - 1) * spacing;
     const centerX = W / 2;
     let dirDown = this.s.scrollDirection === 'down';
@@ -296,7 +300,7 @@ export class Playfield {
       ctx.textAlign = 'center';
       ctx.font = `26px 'Kinder Child Kawaii Bubble', ${font}`;
       ctx.fillStyle = `rgba(255, 176, 55, ${pulse})`;
-      ctx.fillText('SPAM THE KEYS!', W / 2, H * 0.22);
+      ctx.fillText(this.opts.touch ? 'SPAM THE LANES!' : 'SPAM THE KEYS!', W / 2, H * 0.22);
     }
 
     // judgment line
@@ -491,7 +495,7 @@ export class Playfield {
     } else if (hud.feverReady && Math.sin(perfNow / 140) > -0.2) {
       ctx.font = `800 15px ${font}`;
       ctx.fillStyle = `rgb(${feverRgb})`;
-      ctx.fillText('FEVER READY — PRESS ;', hudX + hudW - 14, feverY);
+      ctx.fillText(this.opts.touch ? 'FEVER READY' : 'FEVER READY — PRESS ;', hudX + hudW - 14, feverY);
     } else if (hud.feverCooldownSec) {
       ctx.font = `600 13px ${font}`;
       ctx.fillStyle = ink(0.45);

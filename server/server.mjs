@@ -813,7 +813,7 @@ function lobbyMsgFor(room, playerId) {
       code: room.code,
       hostId: room.hostId,
       youId: playerId,
-      players: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, ready: p.ready })),
+      players: [...room.players.values()].map((p) => ({ id: p.id, name: p.name, ready: p.ready, touch: p.touch })),
       config: room.config,
       isPublic: room.isPublic,
       maxPlayers: room.maxPlayers,
@@ -861,7 +861,7 @@ function maybeFinish(room) {
 }
 
 wss.on('connection', (ws) => {
-  const player = { id: genId(), ws, name: 'Player', ready: false, room: null, result: null };
+  const player = { id: genId(), ws, name: 'Player', ready: false, room: null, result: null, touch: false };
 
   ws.on('message', (data) => {
     let msg;
@@ -876,6 +876,7 @@ wss.on('connection', (ws) => {
       case 'create': {
         if (room) leaveRoom(player);
         player.name = String(msg.name || 'Player').slice(0, 24);
+        player.touch = !!msg.touch;
         const code = genCode();
         const r = {
           code,
@@ -901,6 +902,7 @@ wss.on('connection', (ws) => {
         if (r.players.size >= r.maxPlayers) return send(ws, { t: 'error', message: 'Lobby is full' });
         if (r.inGame) return send(ws, { t: 'error', message: 'Match in progress' });
         player.name = String(msg.name || 'Player').slice(0, 24);
+        player.touch = !!msg.touch;
         player.ready = false;
         player.room = r;
         r.players.set(player.id, player);

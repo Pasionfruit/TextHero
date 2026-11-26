@@ -3,7 +3,7 @@ import { Conductor } from '../engine/Conductor';
 import { GameSession } from '../engine/GameSession';
 import { InputRouter } from '../input/Keyboard';
 import { Playfield } from '../render/Playfield';
-import { beatToMs, compileNotes, laneCountOf, LETTERS } from '../charts/chart';
+import { beatToMs, compileNotes, fourLaneCodes, laneCountOf, LETTERS } from '../charts/chart';
 import { multiplierFor } from '../types';
 import type { JudgeEvent, ReplayData, ReplayEventRec, ScoreRecord } from '../types';
 import { COUNTDOWN_SFX, START_SFX } from '../audio/uiSounds';
@@ -115,8 +115,12 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
   }
   root.append(wrap);
 
+  const touch = isMobile();
+  /** a player's five-key bindings, fitted to this chart's lane count */
+  const codesFor = (codes: string[]): string[] => (chart.lanes === 4 ? fourLaneCodes(codes) : codes);
+  // phones tap the lanes, so they get no key names
   const labelsFor = (codes?: string[]): string[] =>
-    chart.mode === 'keyboard' ? chart.keys : chart.mode === 'letters' ? [] : (codes ?? s.bindings[0]).map(codeLabel);
+    chart.mode === 'keyboard' ? chart.keys : chart.mode === 'letters' || touch ? [] : codesFor(codes ?? s.bindings[0]).map(codeLabel);
 
   const canvases: HTMLCanvasElement[] = [];
   for (let i = 0; i < players.length; i++) {
@@ -125,7 +129,7 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
     holder.append(canvas);
     fieldRow.append(holder);
     canvases.push(canvas);
-    playfields.push(new Playfield(canvas, { mode: chart.mode, laneCount, labels: labelsFor(players[i].codes ?? s.bindings[i]) }, s));
+    playfields.push(new Playfield(canvas, { mode: chart.mode, laneCount, labels: labelsFor(players[i].codes ?? s.bindings[i]), touch }, s));
   }
 
   // mash-for-points windows, compiled to song ms once for sessions + rendering
@@ -239,7 +243,7 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
 
   if (!isReplay) {
     if (chart.mode === 'five') {
-      players.forEach((p, i) => input.bindFive(i, p.codes ?? s.bindings[i] ?? s.bindings[0]));
+      players.forEach((p, i) => input.bindFive(i, codesFor(p.codes ?? s.bindings[i] ?? s.bindings[0])));
     } else if (chart.mode === 'keyboard') {
       input.bindKeys(0, chart.keys);
     } else {
@@ -247,9 +251,9 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
     }
     input.attach(handleInput);
 
-    // mobile: the field is split into equal tap columns, one per lane;
-    // multi-touch works so chords and holds play naturally
-    if (isMobile() && canvases[0]) {
+    // mobile: the field is split into equal tap columns, one per lane (the
+    // highway is drawn full width to match); multi-touch allows chords and holds
+    if (touch && canvases[0]) {
       const cv = canvases[0];
       const touchLane = new Map<number, number>();
       const laneAt = (clientX: number): number => {
@@ -290,7 +294,7 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
       // fever key — unless ';' is actually one of this chart's lanes
       const semiIsLane =
         (chart.mode === 'keyboard' && chart.keys.includes(';')) ||
-        (chart.mode === 'five' && players.some((p, i) => (p.codes ?? s.bindings[i] ?? s.bindings[0])?.includes('Semicolon')));
+        (chart.mode === 'five' && players.some((p, i) => codesFor(p.codes ?? s.bindings[i] ?? s.bindings[0]).includes('Semicolon')));
       if (!semiIsLane) {
         e.preventDefault();
         tryFever();
@@ -311,6 +315,23 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
     }
   };
   window.addEventListener('keydown', onKey);
+
+  // phones have no ; key: a button appears while fever is ready
+  const feverBtn = el('button', {
+    class: 'btn primary big fever-btn hide',
+    onpointerdown: (e: Event) => {
+      e.preventDefault();
+      tryFever();
+    },
+  }, 'Fever ×2');
+  if (touch && !isReplay) wrap.append(feverBtn);
+
+  // switching apps or locking the phone pauses a solo run instead of letting the
+  // notes slip by (online matches keep going: pausing would stop everyone)
+  const onVisibility = (): void => {
+    if (document.hidden && touch && !isReplay && !params.online) pauseGame();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
 
   let pausedAtWall = 0;
   function pauseGame(byName?: string, fromNet = false): void {
@@ -485,7 +506,7 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
     const canvas = el('canvas');
     holder.append(canvas, el('div', { class: 'remote-tag' }, name));
     fieldRow.append(holder);
-    const playfield = new Playfield(canvas, { mode: chart.mode, laneCount, labels: labelsFor() }, s);
+    const playfield = new Playfield(canvas, { mode: chart.mode, laneCount, labels: labelsFor(), touch }, s);
     const session = new GameSession({
       notes: compileNotes(song, chart),
       laneCount,
@@ -513,8 +534,9 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
 
   if (params.online && ctx.net.isConnected()) {
     lbBox.classList.remove('hide');
-    // every opponent gets a field from the start — all games side by side
-    if (!isReplay) {
+    // every opponent gets a field from the start — all games side by side.
+    // Phones keep the whole screen for their own lanes and show scores only.
+    if (!isReplay && !touch) {
       for (const p of ctx.net.lobby?.players ?? []) {
         if (p.id !== ctx.net.lobby?.youId) remoteFor(p.id, p.name);
       }
@@ -530,7 +552,7 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
     netOff.push(
       ctx.net.on('progress', (m) => {
         onlineOthers.set(m.playerId, m);
-        if (!isReplay && m.name) {
+        if (!isReplay && !touch && m.name) {
           const r = remoteFor(m.playerId, m.name);
           if (Array.isArray(m.events)) {
             for (const e of m.events) {
@@ -653,6 +675,7 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
     }
 
     const nowV = nowJ + s.visualOffsetMs;
+    if (touch) feverBtn.classList.toggle('hide', paused || !hudFor(0).feverReady);
     const countdown = nowJ < startMs ? (startMs - nowJ) / (1000 * rate) : null;
     for (let i = 0; i < playfields.length; i++) {
       playfields[i].draw(nowV, hudFor(i), countdown, sessions[i].notes, spamMs);
@@ -799,6 +822,7 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
       cancelAnimationFrame(rafId);
       input.detach();
       window.removeEventListener('keydown', onKey);
+      document.removeEventListener('visibilitychange', onVisibility);
       conductor.stop();
       netOff.forEach((off) => off());
     },

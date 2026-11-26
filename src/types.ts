@@ -72,6 +72,8 @@ export interface ChartData {
   /** keyboard mode: which physical keys (uppercase e.key values) each lane uses. five mode: ignored (bindings come from settings). */
   keys: string[];
   notes: NoteData[];
+  /** set to 4 on the four-lane version of a five-key chart (phones); see toFourLane */
+  lanes?: 4;
   /** mash-for-points windows */
   spam?: SpamSection[];
   updatedIso?: string;

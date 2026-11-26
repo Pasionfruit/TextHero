@@ -6,6 +6,7 @@ import { NetClient } from './net/NetClient';
 import { DB } from './store/db';
 import { importBundledSongs, libraryChanged } from './store/bundled';
 import { applyTheme, loadSettings, saveSettings } from './store/settings';
+import './pwa'; // listens for the install prompt before the menu first renders
 import { icon } from './ui/icons';
 import { el, toast } from './util';
 import { menuScreen } from './screens/menu';

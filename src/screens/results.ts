@@ -4,7 +4,7 @@ import { JUDGMENTS } from '../types';
 import { BEST_SFX, WIN_SFX } from '../audio/uiSounds';
 import { el, fmtPct, toast } from '../util';
 import { judgeColor } from '../store/settings';
-import { modeName } from '../charts/chart';
+import { chartModeName } from '../charts/chart';
 import { fetchLeaderboard, nameAllowed, submitScore } from '../net/api';
 import { icon } from '../ui/icons';
 
@@ -44,7 +44,7 @@ export function resultsScreen(root: HTMLElement, ctx: AppCtx, params: ResultsPar
 
   page.append(
     el('h1', { class: 'page-title' }, params.players.some((p) => p.failed) && params.players.length === 1 ? 'Failed…' : 'Results'),
-    el('div', { class: 'muted' }, `${params.song.title} — ${params.song.artist} · ${modeName(params.chart.mode)} · ${params.chart.difficulty.toUpperCase()}${params.playParams.rate !== 1 ? ` · ${params.playParams.rate}x` : ''}${params.practice ? ' · practice (not saved)' : ''}`),
+    el('div', { class: 'muted' }, `${params.song.title} — ${params.song.artist} · ${chartModeName(params.chart)} · ${params.chart.difficulty.toUpperCase()}${params.playParams.rate !== 1 ? ` · ${params.playParams.rate}x` : ''}${params.practice ? ' · practice (not saved)' : ''}`),
   );
 
   if (params.band) {

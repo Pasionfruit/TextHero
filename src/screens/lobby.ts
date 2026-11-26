@@ -1,10 +1,10 @@
 import type { AppCtx, PlayParams, PlayerSetup, Screen } from '../app';
 import type { ChartData, SongData } from '../types';
 import { b64ToBlob, blobToB64 } from '../net/NetClient';
-import { modeLabel } from '../charts/chart';
+import { chartLabel, toFourLane } from '../charts/chart';
 import { nameAllowed } from '../net/api';
 import { icon } from '../ui/icons';
-import { codeLabel, el, toast } from '../util';
+import { codeLabel, el, isMobile, toast } from '../util';
 import { checkbox, row, selectInput } from './songselect';
 
 export function lobbyScreen(root: HTMLElement, ctx: AppCtx, _params: any): Screen {
@@ -16,7 +16,10 @@ export function lobbyScreen(root: HTMLElement, ctx: AppCtx, _params: any): Scree
   const page = el('div', { class: 'page lobby' });
   root.append(page);
 
-  let tab: 'local' | 'online' = ctx.net.isConnected() ? 'online' : 'local';
+  // local multiplayer shares one keyboard, so phones only play online
+  let tab: 'local' | 'online' = ctx.net.isConnected() || isMobile() ? 'online' : 'local';
+  /** one phone in the lobby moves the whole match to four lanes */
+  const lobbyNeedsFour = (): boolean => !!ctx.net.lobby?.players.some((p) => p.touch);
   let songs: SongData[] = [];
   let charts: ChartData[] = [];
   let selSong: SongData | null = null;
@@ -56,10 +59,10 @@ export function lobbyScreen(root: HTMLElement, ctx: AppCtx, _params: any): Scree
         void loadCharts().then(onChange);
       })),
       row('Chart', selectInput(
-        chartsAvail.map((c) => `${modeLabel(c.mode)} · ${c.difficulty} (${c.notes.length})`),
-        selChart ? `${modeLabel(selChart.mode)} · ${selChart.difficulty} (${selChart.notes.length})` : '',
+        chartsAvail.map((c) => `${chartLabel(c)} · ${c.difficulty} (${c.notes.length})`),
+        selChart ? `${chartLabel(selChart)} · ${selChart.difficulty} (${selChart.notes.length})` : '',
         (v) => {
-          selChart = chartsAvail.find((c) => `${modeLabel(c.mode)} · ${c.difficulty} (${c.notes.length})` === v) ?? null;
+          selChart = chartsAvail.find((c) => `${chartLabel(c)} · ${c.difficulty} (${c.notes.length})` === v) ?? null;
           onChange();
         },
       )),
@@ -78,7 +81,7 @@ export function lobbyScreen(root: HTMLElement, ctx: AppCtx, _params: any): Scree
         el('div'),
       ),
       el('div', { class: 'chip-row' },
-        el('button', { class: 'chip' + (tab === 'local' ? ' active' : ''), onclick: () => { tab = 'local'; render(); } }, 'Local (shared keyboard)'),
+        !isMobile() && el('button', { class: 'chip' + (tab === 'local' ? ' active' : ''), onclick: () => { tab = 'local'; render(); } }, 'Local (shared keyboard)'),
         el('button', { class: 'chip' + (tab === 'online' ? ' active' : ''), onclick: () => { tab = 'online'; render(); } }, 'Online'),
       ),
     );
@@ -189,14 +192,14 @@ export function lobbyScreen(root: HTMLElement, ctx: AppCtx, _params: any): Scree
           row('Public', checkbox(isPublic, (v) => (isPublic = v))),
           row('Player limit', selectInput(['1', '2', '3', '4'], String(maxPlayers), (v) => (maxPlayers = Number(v)))),
           el('div', { class: 'btn-row end' },
-            el('button', { class: 'btn primary', onclick: () => ctx.net.send('create', { name: s.playerName, isPublic, maxPlayers }) }, 'Create'),
+            el('button', { class: 'btn primary', onclick: () => ctx.net.send('create', { name: s.playerName, isPublic, maxPlayers, touch: isMobile() }) }, 'Create'),
           ),
         ),
         el('div', { class: 'panel' },
           el('h3', null, 'Join by code'),
           row('Code', el('input', { type: 'text', value: joinCode, maxlength: '4', style: { width: '90px', textTransform: 'uppercase' }, oninput: (e: Event) => (joinCode = (e.target as HTMLInputElement).value) })),
           el('div', { class: 'btn-row end' },
-            el('button', { class: 'btn primary', onclick: () => ctx.net.send('join', { code: joinCode, name: s.playerName }) }, 'Join'),
+            el('button', { class: 'btn primary', onclick: () => ctx.net.send('join', { code: joinCode, name: s.playerName, touch: isMobile() }) }, 'Join'),
           ),
         ),
         lobbiesBox,
@@ -211,7 +214,7 @@ export function lobbyScreen(root: HTMLElement, ctx: AppCtx, _params: any): Scree
         for (const l of m.list) {
           lobbiesBox.append(el('div', { class: 'lb-row' },
             el('span', null, `${l.code} — ${l.host} (${l.players}/${l.maxPlayers})${l.songTitle ? ' · ' + l.songTitle : ''}`),
-            el('button', { class: 'btn sm', onclick: () => ctx.net.send('join', { code: l.code, name: s.playerName }) }, 'Join'),
+            el('button', { class: 'btn sm', onclick: () => ctx.net.send('join', { code: l.code, name: s.playerName, touch: isMobile() }) }, 'Join'),
           ));
         }
         lobbiesBox.append(el('div', { class: 'btn-row end' },
@@ -241,13 +244,16 @@ export function lobbyScreen(root: HTMLElement, ctx: AppCtx, _params: any): Scree
 
     const songBox = el('div', { class: 'panel' }, el('h3', null, 'Song'));
     if (isHost) {
-      songBox.append(songPicker(() => { void hostSendSong(); render(); }, false));
+      songBox.append(songPicker(() => { void hostSendSong(); render(); }, lobbyNeedsFour()));
       songBox.append(el('div', { class: 'muted sm' }, 'The chart (and audio for custom songs) is sent to everyone automatically.'));
-      if (selSong && !ctx.net.songPayload) void hostSendSong();
+      // resend when a phone joins or leaves and the lane count has to change
+      const sent = ctx.net.songPayload?.chart;
+      if (selSong && (!sent || (lobbyNeedsFour() ? sent.lanes !== 4 : sent.lanes === 4))) void hostSendSong();
     } else {
       const info = lobby.songInfo;
       songBox.append(el('div', { class: 'muted' }, info ? `${info.title} — ${info.artist} · ${info.mode} · ${info.difficulty}` : 'Waiting for host to pick a song…'));
     }
+    if (lobbyNeedsFour()) songBox.append(el('div', { class: 'muted sm' }, 'Someone is on a phone, so everyone plays four lanes (keyboard: your five keys without the middle one).'));
     page.append(songBox);
 
     const btns = el('div', { class: 'btn-row end' });
@@ -269,7 +275,7 @@ export function lobbyScreen(root: HTMLElement, ctx: AppCtx, _params: any): Scree
       if (blob.size > 16 * 1024 * 1024) return toast('Song file too large to share (>16MB)');
       audioB64 = await blobToB64(blob);
     }
-    const payload = { song: selSong, chart: selChart, audioB64 };
+    const payload = { song: selSong, chart: lobbyNeedsFour() ? toFourLane(selChart) : selChart, audioB64 };
     ctx.net.songPayload = payload; // the server doesn't echo back to the sender
     ctx.net.send('songdata', { payload });
   }

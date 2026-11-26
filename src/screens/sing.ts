@@ -41,8 +41,7 @@ export function singScreen(root: HTMLElement, ctx: AppCtx, params: { songId: str
   const progress = el('div', { class: 'muted sing-progress' });
   const stage = el('div', { class: 'sing-stage' });
   const controls = el('div', { class: 'sing-controls' });
-  root.append(
-    el('div', { class: 'page sing' },
+  const page = el('div', { class: 'page sing' },
       el('div', { class: 'page-head' },
         el('button', { class: 'btn back-btn', title: 'Back to songs', onclick: leave }, icon('chevronleft', 18)),
         title,
@@ -51,8 +50,22 @@ export function singScreen(root: HTMLElement, ctx: AppCtx, params: { songId: str
       progress,
       stage,
       controls,
-    ),
   );
+  root.append(page);
+
+  // iOS draws the keyboard over the page, so shrink to the part still visible
+  const viewport = window.visualViewport;
+  const fitKeyboard = (): void => {
+    const covered = viewport ? window.innerHeight - viewport.height : 0;
+    page.classList.toggle('keyboard-open', covered > 120);
+    page.style.height = covered > 120 ? `${viewport!.height - 8}px` : '';
+    if (covered > 120) window.scrollTo(0, 0);
+  };
+  viewport?.addEventListener('resize', fitKeyboard);
+  const onVisibility = (): void => {
+    if (document.hidden) pause();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
 
   const button = (label: string, go: () => void, primary = false): HTMLButtonElement =>
     el('button', { class: 'btn big' + (primary ? ' primary' : ''), onclick: go }, label);
@@ -283,6 +296,8 @@ export function singScreen(root: HTMLElement, ctx: AppCtx, params: { songId: str
       cancelAnimationFrame(raf);
       player?.stop();
       window.removeEventListener('keydown', onKey);
+      viewport?.removeEventListener('resize', fitKeyboard);
+      document.removeEventListener('visibilitychange', onVisibility);
     },
   };
 }

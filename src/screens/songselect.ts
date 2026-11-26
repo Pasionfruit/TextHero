@@ -1,6 +1,6 @@
 import type { AppCtx, PlayParams, Screen } from '../app';
 import type { ChartData, ScoreRecord, SongData } from '../types';
-import { DEMO_SONG_ID, makeEmptyChart, modeLabel } from '../charts/chart';
+import { chartLabel, chartsForDevice, DEMO_SONG_ID, makeEmptyChart } from '../charts/chart';
 import { analyzeSong, estimateGrid, generateSampleCharts } from '../charts/autochart';
 import { adminDeleteRecommendation, adminDeleteScore, adminToken, adminUpdateScore, fetchLeaderboard, fetchRecommendations, submitRecommendation, verifyAdmin, type LeaderboardEntry } from '../net/api';
 import { isBundledSong, LIBRARY_CHANGED_EVENT } from '../store/bundled';
@@ -273,8 +273,8 @@ export function songSelectScreen(root: HTMLElement, ctx: AppCtx, params: { songI
     charts = (await ctx.db.chartsForSong(song.id)).sort(
       (a, b) => a.mode.localeCompare(b.mode) || diffOrder(a.difficulty) - diffOrder(b.difficulty),
     );
-    // touch devices tap five lanes — keyboard/letters charts need a keyboard
-    if (isMobile()) charts = charts.filter((c) => c.mode === 'five');
+    // phones tap four lanes — keyboard/letters charts need a keyboard
+    charts = chartsForDevice(charts, isMobile());
     selectedChart = charts.find((c) => c.id === selectedChart?.id) ?? charts[0] ?? null;
     await renderDetail();
 
@@ -288,7 +288,7 @@ export function songSelectScreen(root: HTMLElement, ctx: AppCtx, params: { songI
         charts = (await ctx.db.chartsForSong(syncId)).sort(
           (a, b) => a.mode.localeCompare(b.mode) || diffOrder(a.difficulty) - diffOrder(b.difficulty),
         );
-        if (isMobile()) charts = charts.filter((c) => c.mode === 'five');
+        charts = chartsForDevice(charts, isMobile());
         selectedChart = charts.find((c) => c.id === selectedChart?.id) ?? charts[0] ?? null;
         await renderDetail();
       }
@@ -326,7 +326,7 @@ export function songSelectScreen(root: HTMLElement, ctx: AppCtx, params: { songI
             selectedChart = c;
             void renderDetail();
           },
-        }, `${modeLabel(c.mode)} · ${c.difficulty}`),
+        }, `${chartLabel(c)} · ${c.difficulty}`),
       );
     }
     detailBox.append(el('div', { class: 'muted sm diff-label' }, 'Difficulty'), chips);
@@ -521,7 +521,7 @@ export function songSelectScreen(root: HTMLElement, ctx: AppCtx, params: { songI
               render();
               void renderDetail();
             },
-          }, `${modeLabel(c.mode)} · ${c.difficulty} (${c.notes.length})`),
+          }, `${chartLabel(c)} · ${c.difficulty} (${c.notes.length})`),
         );
       }
       body.append(
@@ -549,7 +549,7 @@ export function songSelectScreen(root: HTMLElement, ctx: AppCtx, params: { songI
           row('Speed', selectInput(['0.5', '0.75', '1', '1.25', '1.5'], String(practiceRate), (v) => (practiceRate = Number(v)))),
           row('Loop start (s)', numInput(loopStart ?? 0, 0, song.durationMs / 1000, 1, (v) => (loopStart = v))),
           row('Loop end (s, 0=off)', numInput(loopEnd ?? 0, 0, song.durationMs / 1000, 1, (v) => (loopEnd = v))),
-          el('div', { class: 'muted sm' }, 'In practice: [ sets loop start, ] sets loop end, \\ clears. Scores are not saved.'),
+          el('div', { class: 'muted sm' }, isMobile() ? 'Scores are not saved in practice.' : 'In practice: [ sets loop start, ] sets loop end, \\ clears. Scores are not saved.'),
         ),
         el('div', { class: 'btn-row modal-actions' },
           el('button', {

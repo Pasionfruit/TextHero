@@ -4,7 +4,7 @@ import type { Settings } from './store/settings';
 import type { NetClient } from './net/NetClient';
 import type { ChartData, ReplayData, SongData } from './types';
 
-export type ScreenName = 'menu' | 'songselect' | 'play' | 'results' | 'editor' | 'settings' | 'lobby' | 'ntttest';
+export type ScreenName = 'menu' | 'songselect' | 'play' | 'results' | 'editor' | 'settings' | 'lobby' | 'playmode' | 'sing' | 'lyriceditor' | 'ntttest';
 
 export interface AppCtx {
   db: DB;

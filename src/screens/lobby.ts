@@ -73,7 +73,7 @@ export function lobbyScreen(root: HTMLElement, ctx: AppCtx, _params: any): Scree
     page.innerHTML = '';
     page.append(
       el('div', { class: 'page-head' },
-        el('button', { class: 'btn back-btn', title: 'Back to menu', onclick: () => ctx.nav('menu') }, icon('chevronleft', 18)),
+        el('button', { class: 'btn back-btn', title: 'Back', onclick: () => ctx.nav('playmode', { mode: 'keys' }) }, icon('chevronleft', 18)),
         el('h1', { class: 'page-title centered' }, 'Multiplayer'),
         el('div'),
       ),

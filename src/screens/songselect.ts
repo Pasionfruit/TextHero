@@ -6,10 +6,16 @@ import { adminDeleteRecommendation, adminDeleteScore, adminToken, adminUpdateSco
 import { isBundledSong, LIBRARY_CHANGED_EVENT } from '../store/bundled';
 import { icon } from '../ui/icons';
 import { syncPublishedCharts } from '../store/publish';
+import { isPlayable, LyricData, parseLine } from '../sing/lyrics';
+import type { PlayMode } from './playmode';
 import { clamp, el, fmtDur, fmtPct, isMobile, toast, uid } from '../util';
 
-export function songSelectScreen(root: HTMLElement, ctx: AppCtx, params: { songId?: string }): Screen {
+export function songSelectScreen(root: HTMLElement, ctx: AppCtx, params: { songId?: string; mode?: PlayMode }): Screen {
   root.innerHTML = '';
+  // Sing uses the same page without charts, difficulty or leaderboards
+  const singMode = params.mode === 'sing';
+  const goBack = (): void => ctx.nav('playmode', { mode: singMode ? 'sing' : 'keys' });
+  let lyrics = new Map<string, LyricData>();
   const page = el('div', { class: 'page wide songselect' });
   root.append(page);
 
@@ -22,11 +28,11 @@ export function songSelectScreen(root: HTMLElement, ctx: AppCtx, params: { songI
   // at the left edge of the song column
   const header = el('div', { class: 'select-head' },
     el('div', { class: 'row' },
-      el('button', { class: 'btn back-btn', title: 'Back to menu (Esc)', onclick: () => ctx.nav('menu') }, icon('chevronleft', 18)),
+      el('button', { class: 'btn back-btn', title: 'Back (Esc)', onclick: goBack }, icon('chevronleft', 18)),
       el('div', { class: 'site-title' }, el('span', { class: 'logo-text' }, 'Type-to-'), el('span', { class: 'logo-hero' }, 'Beat')),
     ),
     el('div', { class: 'row head-right' },
-      el('h1', { class: 'page-title' }, 'Song Select'),
+      el('h1', { class: 'page-title' }, singMode ? 'Sing' : 'Song Select'),
       el('div', { class: 'col-btns' },
         el('button', { class: 'btn sm', title: 'Suggest a song for the library', onclick: () => recommendDialog() }, 'Suggest', icon('sparkle')),
         el('button', { class: 'btn sm', title: 'Upload a song', onclick: () => uploadDialog() }, 'Upload ', icon('note'), '+'),
@@ -121,6 +127,8 @@ export function songSelectScreen(root: HTMLElement, ctx: AppCtx, params: { songI
     // base list is already title-sorted; duration sorts tie-break by title
     if (sortMode === 'durAsc') list.sort((a, b) => a.durationMs - b.durationMs || a.title.localeCompare(b.title));
     else if (sortMode === 'durDesc') list.sort((a, b) => b.durationMs - a.durationMs || a.title.localeCompare(b.title));
+    // songs that can be sung right away come first (the sort keeps the order within each group)
+    if (singMode) list.sort((a, b) => Number(isPlayable(lyrics.get(b.id))) - Number(isPlayable(lyrics.get(a.id))));
     return list;
   };
 
@@ -140,9 +148,10 @@ export function songSelectScreen(root: HTMLElement, ctx: AppCtx, params: { songI
 
   async function refresh(keepSongId?: string): Promise<void> {
     songs = (await ctx.db.songs()).sort((a, b) => a.title.localeCompare(b.title));
+    if (singMode) lyrics = new Map((await ctx.db.all<LyricData>('lyrics')).map((l) => [l.songId, l]));
     rebuildGenreOptions();
     const want = keepSongId ?? params.songId ?? selectedSong?.id;
-    selectedSong = songs.find((x) => x.id === want) ?? songs[0] ?? null;
+    selectedSong = songs.find((x) => x.id === want) ?? visibleSongs()[0] ?? songs[0] ?? null;
     renderList();
     await selectSong(selectedSong);
   }
@@ -202,13 +211,14 @@ export function songSelectScreen(root: HTMLElement, ctx: AppCtx, params: { songI
           el('div', { class: 'song-title' }, song.title),
           el('div', { class: 'muted' }, song.artist),
           el('div', { class: 'muted sm' }, `${song.genre ? `${song.genre} · ` : ''}${fmtDur(song.durationMs)} · ${song.bpm} BPM`),
+          singMode && isPlayable(lyrics.get(song.id)) && el('div', { class: 'sm ok' }, 'Lyrics ready'),
         ),
         el('button', {
           class: 'btn primary card-play',
-          title: 'Play — pick difficulty & modifiers',
+          title: singMode ? 'Sing' : 'Play — pick difficulty & modifiers',
           onclick: (e: Event) => {
             e.stopPropagation();
-            void selectSong(song).then(() => playSetupDialog(song));
+            void selectSong(song).then(() => (singMode ? startSing(song) : playSetupDialog(song)));
           },
         }, icon('play', 16)),
       );
@@ -239,10 +249,11 @@ export function songSelectScreen(root: HTMLElement, ctx: AppCtx, params: { songI
     } else if (e.code === 'Enter') {
       if (selectedSong) {
         e.preventDefault();
-        playSetupDialog(selectedSong);
+        if (singMode) startSing(selectedSong);
+        else playSetupDialog(selectedSong);
       }
     } else if (e.code === 'Escape') {
-      ctx.nav('menu');
+      goBack();
     }
   };
   window.addEventListener('keydown', onNavKey);
@@ -258,6 +269,7 @@ export function songSelectScreen(root: HTMLElement, ctx: AppCtx, params: { songI
       detailBox.innerHTML = '';
       return;
     }
+    if (singMode) return renderDetail();
     charts = (await ctx.db.chartsForSong(song.id)).sort(
       (a, b) => a.mode.localeCompare(b.mode) || diffOrder(a.difficulty) - diffOrder(b.difficulty),
     );
@@ -289,6 +301,7 @@ export function songSelectScreen(root: HTMLElement, ctx: AppCtx, params: { songI
     const song = selectedSong;
     detailBox.innerHTML = '';
     if (!song) return;
+    if (singMode) return renderSingDetail(song);
 
     detailBox.append(
       el('div', { class: 'row spread' },
@@ -298,17 +311,7 @@ export function songSelectScreen(root: HTMLElement, ctx: AppCtx, params: { songI
         ),
         el('div', { class: 'btn-row' },
           !isMobile() && el('button', { class: 'btn sm', title: 'Edit charts', onclick: () => ctx.nav('editor', { songId: song.id }) }, icon('pencil')),
-          song.id !== DEMO_SONG_ID && !isBundledSong(song.id) &&
-            el('button', {
-              class: 'btn sm danger',
-              onclick: async () => {
-                if (!confirm(`Delete "${song.title}" and all its charts/scores?`)) return;
-                await ctx.db.deleteSong(song.id);
-                selectedChart = null;
-                await refresh();
-                toast('Song deleted');
-              },
-            }, icon('x'), 'Delete'),
+          deleteSongButton(song),
         ),
       ),
     );
@@ -439,6 +442,56 @@ export function songSelectScreen(root: HTMLElement, ctx: AppCtx, params: { songI
       }
       detailBox.append(lb);
     }
+  }
+
+  function deleteSongButton(song: SongData): HTMLElement | false {
+    if (song.id === DEMO_SONG_ID || isBundledSong(song.id)) return false;
+    return el('button', {
+      class: 'btn sm danger',
+      onclick: async () => {
+        if (!confirm(`Delete "${song.title}" and all its charts, scores and lyrics?`)) return;
+        await ctx.db.deleteSong(song.id);
+        selectedChart = null;
+        await refresh();
+        toast('Song deleted');
+      },
+    }, icon('x'), 'Delete');
+  }
+
+  // ---- sing ----
+  /** Sing the song, or add lyrics first if it isn't ready. */
+  function startSing(song: SongData): void {
+    ctx.audio.stopPreview();
+    ctx.nav(isPlayable(lyrics.get(song.id)) ? 'sing' : 'lyriceditor', { songId: song.id });
+  }
+
+  function renderSingDetail(song: SongData): void {
+    const data = lyrics.get(song.id);
+    const ready = isPlayable(data);
+    const gaps = data?.lines.filter((l) => parseLine(l.text).hidden.length).length ?? 0;
+    detailBox.append(
+      el('div', { class: 'row spread' },
+        el('div', null,
+          el('h2', null, song.title),
+          el('div', { class: 'muted' }, `${song.artist} · ${song.genre ? `${song.genre} · ` : ''}${fmtDur(song.durationMs)}`),
+        ),
+        el('div', { class: 'btn-row' }, deleteSongButton(song)),
+      ),
+      el('div', { class: 'panel' },
+        el('h3', null, 'Karaoke'),
+        el('div', { class: 'muted' },
+          ready
+            ? `${data!.lines.length} lines · ${gaps} ${gaps === 1 ? 'spot' : 'spots'} to fill in`
+            : data
+              ? 'Lyrics are saved but not finished yet.'
+              : 'No lyrics yet. Add them and tap along to time them — it takes a few minutes.'),
+        el('div', { class: 'btn-row' },
+          ready && el('button', { class: 'btn primary big', onclick: () => startSing(song) }, icon('play'), 'Sing'),
+          el('button', { class: ready ? 'btn' : 'btn primary big', onclick: () => ctx.nav('lyriceditor', { songId: song.id }) },
+            ready ? 'Edit lyrics' : data ? 'Finish lyrics' : 'Add lyrics'),
+        ),
+      ),
+    );
   }
 
   let noFail = false;

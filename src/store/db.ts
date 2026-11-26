@@ -1,9 +1,9 @@
 import type { ChartData, ReplayData, ScoreRecord, SongData } from '../types';
 
 const DB_NAME = 'texthero';
-const DB_VERSION = 1;
+const DB_VERSION = 2; // v2: karaoke lyrics
 
-export type StoreName = 'songs' | 'charts' | 'audio' | 'scores' | 'replays';
+export type StoreName = 'songs' | 'charts' | 'audio' | 'scores' | 'replays' | 'lyrics';
 
 export class DB {
   private constructor(private idb: IDBDatabase) {}
@@ -24,8 +24,15 @@ export class DB {
           s.createIndex('chartId', 'chartId');
         }
         if (!db.objectStoreNames.contains('replays')) db.createObjectStore('replays', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('lyrics')) db.createObjectStore('lyrics', { keyPath: 'songId' });
       };
-      req.onsuccess = () => resolve(new DB(req.result));
+      // an older copy of the game open in another tab holds back the upgrade
+      req.onblocked = () => alert('Close other tabs of this game, then it will finish loading.');
+      req.onsuccess = () => {
+        // let a future version upgrade without being held back by this tab
+        req.result.onversionchange = () => req.result.close();
+        resolve(new DB(req.result));
+      };
       req.onerror = () => reject(req.error);
     });
   }
@@ -90,11 +97,12 @@ export class DB {
       await this.del('charts', c.id);
     }
     if (song?.audioId) await this.del('audio', song.audioId);
+    await this.del('lyrics', songId);
     await this.del('songs', songId);
   }
 
   async wipe(): Promise<void> {
-    for (const s of ['songs', 'charts', 'audio', 'scores', 'replays'] as StoreName[]) {
+    for (const s of ['songs', 'charts', 'audio', 'scores', 'replays', 'lyrics'] as StoreName[]) {
       await new Promise<void>((resolve, reject) => {
         const t = this.idb.transaction(s, 'readwrite');
         const req = t.objectStore(s).clear();

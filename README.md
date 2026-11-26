@@ -44,6 +44,14 @@ Notes:
 
 ## Features
 
+**Play** asks for a game mode, then Solo or Multiplayer. **Keys** is the rhythm game (Solo opens Song Select; Multiplayer opens the lobby). **Sing** is karaoke (solo only for now). **Party** is not built yet.
+
+### Sing (karaoke)
+- The song plays with its lyrics, stops right before the hidden words, and you type them. Answers ignore capitals, punctuation and apostrophes, accept spellings like "gonna" / "going to", and score each word. The line then replays.
+- **Adding lyrics**: pick a song in Sing, choose **Add lyrics**, paste one sung line per row with `[brackets]` around the words to hide (one pair per line), then tap along to time each line and the start of each hidden part. Nudge and preview each cut before saving.
+- Lyrics are stored only in your browser (IndexedDB); **Export** / **Import** moves them between devices. No lyrics ship with the game: song lyrics are generally copyrighted, so don't commit exported lyric files to this repo.
+- Sing scores are not saved yet.
+
 ### Gameplay
 - **Five-Key mode** — Guitar Hero style, default bindings `D F SPACE J K`, fully rebindable per player (4 local binding sets).
 - **Letters mode** — any letter A–Z can come down the highway as a lettered gem; press *that letter* on the beat. Gems are spread across five columns by physical keyboard position (left-hand letters fall on the left), and judging is per-letter.
@@ -112,7 +120,8 @@ src/
   render/Playfield.ts   canvas note renderer, skins, modifiers, HUD, particles
   net/NetClient.ts      WebSocket lobby client
   net/api.ts            REST client for the global leaderboard
-  screens/              menu, song select, gameplay, results, editor, settings, lobby
+  screens/              menu, game mode, song select, gameplay, results, editor, settings, lobby, sing, lyric tool
+  sing/                 karaoke lyric data and answer matching
   store/db.ts           IndexedDB (songs, charts, audio blobs, scores, replays)
   store/bundled.ts      background importer for the mp3s bundled from src/audio
   store/settings.ts     settings model + persistence

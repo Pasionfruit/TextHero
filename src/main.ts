@@ -16,6 +16,9 @@ import { editorScreen } from './screens/editor';
 import { settingsScreen } from './screens/settings';
 import { lobbyScreen } from './screens/lobby';
 import { nttTestScreen } from './screens/ntttest';
+import { playModeScreen } from './screens/playmode';
+import { singScreen } from './screens/sing';
+import { lyricEditorScreen } from './screens/lyriceditor';
 
 const SCREENS: Record<ScreenName, ScreenFactory> = {
   menu: menuScreen,
@@ -26,6 +29,9 @@ const SCREENS: Record<ScreenName, ScreenFactory> = {
   settings: settingsScreen,
   lobby: lobbyScreen,
   ntttest: nttTestScreen,
+  playmode: playModeScreen,
+  sing: singScreen,
+  lyriceditor: lyricEditorScreen,
 };
 
 /** Decorative fixed backdrop: five wavy lane-colored lines with note-dots
@@ -67,7 +73,7 @@ async function boot(): Promise<void> {
 
   // chill background loop on every screen except gameplay and the editor
   // (both play their own audio); kicks in on the first user gesture
-  const MUSIC_SCREENS = new Set<ScreenName>(['menu', 'songselect', 'settings', 'lobby', 'results']);
+  const MUSIC_SCREENS = new Set<ScreenName>(['menu', 'playmode', 'songselect', 'settings', 'lobby', 'results']);
   let currentScreen: ScreenName = 'menu';
   const syncMusic = (): void => {
     if (MUSIC_SCREENS.has(currentScreen)) void audio.startMenuMusic(MENU_MUSIC);

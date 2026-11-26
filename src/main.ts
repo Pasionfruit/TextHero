@@ -15,6 +15,7 @@ import { resultsScreen } from './screens/results';
 import { editorScreen } from './screens/editor';
 import { settingsScreen } from './screens/settings';
 import { lobbyScreen } from './screens/lobby';
+import { nttTestScreen } from './screens/ntttest';
 
 const SCREENS: Record<ScreenName, ScreenFactory> = {
   menu: menuScreen,
@@ -24,6 +25,7 @@ const SCREENS: Record<ScreenName, ScreenFactory> = {
   editor: editorScreen,
   settings: settingsScreen,
   lobby: lobbyScreen,
+  ntttest: nttTestScreen,
 };
 
 /** Decorative fixed backdrop: five wavy lane-colored lines with note-dots
@@ -138,7 +140,8 @@ async function boot(): Promise<void> {
   window.addEventListener('pointerdown', unlock);
   window.addEventListener('keydown', unlock);
 
-  ctx.nav('menu');
+  // dev-only test bench for Name That Tune clips (no menu entry yet)
+  ctx.nav(import.meta.env.DEV && location.hash === '#ntt-test' ? 'ntttest' : 'menu');
 }
 
 void boot();

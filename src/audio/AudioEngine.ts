@@ -59,20 +59,25 @@ export class AudioEngine {
     const cacheKey = song.audioId ?? song.audioUrl ?? '__demo__';
     const cached = this.bufferCache.get(cacheKey);
     if (cached) return cached;
-    let buf: AudioBuffer;
+    const buf = await this.decodeSong(song, db);
+    this.bufferCache.set(cacheKey, buf);
+    return buf;
+  }
+
+  /** Decode a song without caching it. A decoded song is large (tens of MB), so
+   *  use this when the caller only needs it briefly. */
+  async decodeSong(song: SongData, db: DB): Promise<AudioBuffer> {
     if (song.audioId) {
       const blob = await db.get<Blob>('audio', song.audioId);
       if (!blob) throw new Error('Audio file missing from library');
-      buf = await this.decodeBlob(blob);
-    } else if (song.audioUrl) {
+      return await this.decodeBlob(blob);
+    }
+    if (song.audioUrl) {
       const res = await fetch(song.audioUrl);
       if (!res.ok) throw new Error(`Could not fetch bundled audio (${res.status})`);
-      buf = await this.ctx.decodeAudioData(await res.arrayBuffer());
-    } else {
-      buf = await renderDemoSong();
+      return await this.ctx.decodeAudioData(await res.arrayBuffer());
     }
-    this.bufferCache.set(cacheKey, buf);
-    return buf;
+    return await renderDemoSong();
   }
 
   private async uiBuffer(url: string): Promise<AudioBuffer> {

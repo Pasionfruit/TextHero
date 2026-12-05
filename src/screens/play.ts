@@ -475,6 +475,7 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
     playfield: Playfield;
     queue: ReplayEventRec[];
     cursor: number;
+    failed: boolean;
   }
   const remotes = new Map<string, RemoteView>();
 
@@ -490,7 +491,7 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
       notes: compileNotes(song, chart),
       laneCount,
       windows: { ...s.windows },
-      noFail: false,
+      noFail: true, // failure is the sender's call (from progress health), never inferred here
       ownHealth: true,
       spamMs,
       onEvent: (ev) => {
@@ -506,7 +507,7 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
         }
       },
     });
-    r = { name, session, playfield, queue: [], cursor: 0 };
+    r = { name, session, playfield, queue: [], cursor: 0, failed: false };
     remotes.set(id, r);
     return r;
   }
@@ -532,6 +533,7 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
         onlineOthers.set(m.playerId, m);
         if (!isReplay && m.name) {
           const r = remoteFor(m.playerId, m.name);
+          if (typeof m.health === 'number' && m.health <= 0) r.failed = true;
           if (Array.isArray(m.events)) {
             for (const e of m.events) {
               if (e && typeof e.t === 'number' && typeof e.lane === 'number') r.queue.push({ t: e.t, lane: e.lane | 0, down: !!e.down });
@@ -640,7 +642,7 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
           if (ev.down) r.session.press(ev.lane, ev.t);
           else r.session.release(ev.lane, ev.t);
         }
-        if (!r.session.failed && remoteNow > 0) r.session.update(remoteNow);
+        if (!r.failed && remoteNow > 0) r.session.update(remoteNow);
       }
 
       const soloFailed = players.length === 1 && sessions[0].failed;
@@ -664,7 +666,7 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
         multiplier: r.session.multiplier(),
         accuracy: r.session.accuracy(),
         health: r.session.health,
-        failed: r.session.failed,
+        failed: r.failed,
         name: r.name,
       }, countdown, r.session.notes, spamMs);
     }
@@ -787,8 +789,29 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
     if (!isReplay && s.uiSounds) {
       countLeadMs = Math.max(countLeadMs, Math.ceil((await ctx.audio.uiSoundDuration(COUNTDOWN_SFX)) * 1000));
     }
-    startPlayback(startMs, isReplay ? 800 : countLeadMs);
-    rafId = requestAnimationFrame(frame);
+    if (params.online && ctx.net.isConnected()) {
+      // wait for every player to finish loading, then start on the same signal
+      // with an identical lead-in so all fields stay in step
+      overlay.classList.remove('hide');
+      overlay.append(el('div', { class: 'panel' }, el('h2', null, 'Waiting for players…')));
+      let went = false;
+      const go = (): void => {
+        if (went || destroyed) return;
+        went = true;
+        offGo();
+        overlay.classList.add('hide');
+        overlay.innerHTML = '';
+        startPlayback(startMs, 3000);
+        rafId = requestAnimationFrame(frame);
+      };
+      const offGo = ctx.net.on('go', go);
+      netOff.push(offGo);
+      ctx.net.send('loaded');
+      setTimeout(go, 25000); // server went silent — don't hang forever
+    } else {
+      startPlayback(startMs, isReplay ? 800 : countLeadMs);
+      rafId = requestAnimationFrame(frame);
+    }
   })();
 
   return {

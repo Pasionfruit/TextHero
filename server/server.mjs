@@ -840,7 +840,22 @@ function leaveRoom(player) {
     room.hostId = room.players.keys().next().value;
   }
   broadcastLobby(room);
+  maybeGo(room);
   maybeFinish(room);
+}
+
+// start barrier: every client reports 'loaded' once its audio is decoded, then
+// all get 'go' together so the songs run on the same wall clock
+function goRoom(room) {
+  if (!room.inGame || room.went) return;
+  room.went = true;
+  clearTimeout(room.goTimer);
+  for (const p of room.players.values()) send(p.ws, { t: 'go' });
+}
+
+function maybeGo(room) {
+  if (!room.inGame || room.went) return;
+  if ([...room.players.values()].every((p) => p.loaded)) goRoom(room);
 }
 
 function maybeFinish(room) {
@@ -958,12 +973,21 @@ wss.on('connection', (ws) => {
         const everyoneReady = [...room.players.values()].every((p) => p.ready || p.id === room.hostId);
         if (!everyoneReady) return send(ws, { t: 'error', message: 'Not everyone is ready' });
         room.inGame = true;
+        room.went = false;
+        clearTimeout(room.goTimer);
+        room.goTimer = setTimeout(() => goRoom(room), 20000); // don't hang on a stuck loader
         for (const p of room.players.values()) {
           p.result = null;
+          p.loaded = false;
           send(p.ws, { t: 'start', inMs: 3000 });
         }
         break;
       }
+      case 'loaded':
+        if (!room || !room.inGame) return;
+        player.loaded = true;
+        maybeGo(room);
+        break;
       case 'progress': {
         if (!room) return;
         // input events ride along so peers can render this player's gameplay live

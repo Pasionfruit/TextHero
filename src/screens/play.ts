@@ -25,7 +25,7 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
   const { song, chart, players, rate, band } = params;
   const replay = params.replay ?? null;
   const isReplay = !!replay;
-  const noFail = params.noFail || params.practice || !!params.test || isReplay;
+  const noFail = params.noFail || params.practice || !!params.test || isReplay || !!params.online;
   const laneCount = laneCountOf(chart);
   const s = ctx.settings;
 
@@ -229,7 +229,9 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
     if (paused || ended) return;
     const sess = sessions[player];
     if (!sess || sess.failed || bandState?.failed) return;
+    if (!buffer || !started) return; // not playing yet (loading / waiting for the go signal)
     const t = conductor.eventMs(ts);
+    if (!Number.isFinite(t)) return;
     playfields[player].pressLane(lane, down);
     if (t < startMs - 400) return; // count-in: light up receptors but don't judge
     if (player === 0 && players.length === 1) recorded.push({ t, lane, down });
@@ -575,11 +577,13 @@ export function playScreen(root: HTMLElement, ctx: AppCtx, params: PlayParams): 
   conductor.judgeOffsetMs = ctx.audio.outputLatencyMs() + s.audioOffsetMs;
 
   let buffer: AudioBuffer | null = null;
+  let started = false;
 
   function startPlayback(fromMs: number, leadInMs: number): void {
     if (!buffer) return;
     if (!isReplay && s.uiSounds) void ctx.audio.playUiSound(COUNTDOWN_SFX, 0.7);
     conductor.play(buffer, { fromMs, rate, leadInMs });
+    started = true;
     // lock latency compensation now the context is running + source scheduled,
     // so the first note is judged exactly when it reaches the line
     conductor.setLatency(s.audioOffsetMs);
